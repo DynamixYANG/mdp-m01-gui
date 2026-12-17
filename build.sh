@@ -5,10 +5,11 @@ set -euo pipefail
 cd "$(dirname "$0")"
 PY=${PYTHON:-python}
 MODE=--onefile
-if [ "$(uname -s)" = "Darwin" ]; then MODE=--onedir; fi
+ICON=icon.ico
+if [ "$(uname -s)" = "Darwin" ]; then MODE=--onedir; ICON=icon.png; fi  # PNG is converted to icns via Pillow
 "$PY" -m PyInstaller --noconfirm --clean $MODE --windowed \
     --name MDP-M01-GUI \
-    --icon icon.ico \
+    --icon "$ICON" \
     --add-data "fonts:fonts" \
     --add-data "icon.png:." \
     --collect-data qdarktheme \
