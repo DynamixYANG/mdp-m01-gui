@@ -1,0 +1,4 @@
+# Miniware MDP-M01 (USB CDC 0416:dc01): allow the logged-in user to open the port.
+# Install: sudo cp 99-mdp-m01.rules /etc/udev/rules.d/ && sudo udevadm control --reload && replug the M01
+# (Alternative: sudo usermod -aG dialout $USER, then log out and back in.)
+SUBSYSTEM=="tty", ATTRS{idVendor}=="0416", ATTRS{idProduct}=="dc01", MODE="0660", TAG+="uaccess"
