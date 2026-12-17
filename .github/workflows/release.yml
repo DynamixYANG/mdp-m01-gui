@@ -1,0 +1,96 @@
+name: Build and release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            target: linux-x64
+          - os: windows-2022
+            target: windows-x64
+          - os: macos-14
+            target: macos-arm64
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-build.txt
+          python -m pip install --no-deps pyqtdarktheme==2.1.0
+
+      - name: Check syntax
+        run: python -m py_compile mdp_gui.py mdp_control.py
+
+      - name: Build
+        run: PYTHON=python ./build.sh
+
+      - name: Package
+        run: |
+          VERSION="${GITHUB_REF_NAME}"
+          case "$VERSION" in v*) ;; *) VERSION="dev-${GITHUB_SHA::7}" ;; esac
+          NAME="MDP-M01-GUI-${VERSION}-${{ matrix.target }}"
+          mkdir -p "pkg/$NAME"
+          cp README.md README_EN.md LICENSE "pkg/$NAME/"
+          cp -r LICENSES "pkg/$NAME/"
+          cp fonts/OFL.txt "pkg/$NAME/LICENSES/OFL-1.1-SarasaGothic.txt"
+          case "${{ matrix.target }}" in
+            linux-x64)
+              cp dist/MDP-M01-GUI "pkg/$NAME/"
+              cp packaging/99-mdp-m01.rules "pkg/$NAME/"
+              tar -C pkg -czf "$NAME.tar.gz" "$NAME"
+              echo "ASSET=$NAME.tar.gz" >> "$GITHUB_ENV" ;;
+            windows-x64)
+              cp dist/MDP-M01-GUI.exe "pkg/$NAME/"
+              (cd pkg && 7z a -tzip "../$NAME.zip" "$NAME" > /dev/null)
+              echo "ASSET=$NAME.zip" >> "$GITHUB_ENV" ;;
+            macos-arm64)
+              cp -R dist/MDP-M01-GUI.app "pkg/$NAME/"
+              ditto -c -k --keepParent "pkg/$NAME" "$NAME.zip"
+              echo "ASSET=$NAME.zip" >> "$GITHUB_ENV" ;;
+          esac
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: ${{ env.ASSET }}
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -l assets
+          NOTES_FILE=packaging/release-notes.md
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" assets/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" assets/* --title "$GITHUB_REF_NAME" --notes-file "$NOTES_FILE"
+          fi
